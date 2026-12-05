@@ -1,0 +1,79 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { clearQueues, type QueueInfo } from "@/lib/clearQueue";
+
+export function ClearQueueButton({
+  queues,
+  error,
+}: {
+  queues: QueueInfo[];
+  error: string | null;
+}) {
+  const [isPending, startTransition] = useTransition();
+  const [armed, setArmed] = useState(false);
+  const [result, setResult] = useState<"idle" | "ok" | "error">("idle");
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  const total = queues.reduce((sum, q) => sum + (q.queue ?? 0), 0);
+
+  function onClick() {
+    if (!armed) {
+      setArmed(true);
+      return;
+    }
+    startTransition(async () => {
+      const r = await clearQueues();
+      setResult(r.ok ? "ok" : "error");
+      setErrorText(r.error ?? null);
+      setArmed(false);
+    });
+  }
+
+  return (
+    <section className="rounded-lg border-2 border-[#d03b3b] bg-[#d03b3b]/5 p-6 text-center space-y-4">
+      <h2 className="text-lg font-bold text-[#d03b3b]">ניקוי תור הודעות אחרי קריסה</h2>
+      <p className="text-sm text-[#52514e]">
+        מוחק את כל ההודעות שמחכות בתור של הבוט, כדי שהודעות ישנות לא ישוחררו לערוץ כשהבוט חוזר.
+        הפעולה אינה הפיכה.
+      </p>
+      <p className="text-sm font-bold text-[#d03b3b]">
+        אחרי תקלה: קודם ללחוץ כאן, ורק אחר כך להכניס אמצעי תשלום או להפעיל את התרחישים מחדש.
+      </p>
+      {error ? (
+        <p className="text-sm text-[#d03b3b]">לא הצלחתי לבדוק את גודל התור: {error}</p>
+      ) : (
+        <div className="flex justify-center gap-6 text-sm">
+          {queues.map((q) => (
+            <span key={q.hookId}>
+              {q.name}: <strong>{q.queue ?? "?"}</strong> ממתינות
+            </span>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        disabled={isPending}
+        onClick={onClick}
+        className="w-full rounded-xl bg-[#d03b3b] px-6 py-5 text-2xl font-bold text-white shadow hover:bg-[#b32f2f] disabled:opacity-60"
+      >
+        {isPending
+          ? "מנקה..."
+          : armed
+            ? `לחצי שוב לאישור — לנקות ${total} הודעות`
+            : "נקי את התור"}
+      </button>
+      {armed && !isPending && (
+        <button
+          type="button"
+          onClick={() => setArmed(false)}
+          className="text-sm text-[#52514e] underline"
+        >
+          ביטול
+        </button>
+      )}
+      {result === "ok" && <p className="text-sm font-medium text-[#0ca30c]">✓ התור נוקה. רענני כדי לראות את הגודל החדש.</p>}
+      {result === "error" && <p className="text-sm text-[#d03b3b]">הניקוי נכשל: {errorText}</p>}
+    </section>
+  );
+}

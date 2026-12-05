@@ -13,6 +13,8 @@ import { MakeStatusCard } from "@/components/MakeStatusCard";
 import { ExpandableText } from "@/components/ExpandableText";
 import { ReportErrorButton } from "@/components/ReportErrorButton";
 import { ClosePopoverButton } from "@/components/ClosePopoverButton";
+import { ClearQueueButton } from "@/components/ClearQueueButton";
+import { getQueueSizes } from "@/lib/clearQueue";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +71,8 @@ export default async function DashboardPage() {
   } catch (e) {
     makeStatusError = e instanceof Error ? e.message : "שגיאה לא ידועה";
   }
+
+  const queueInfo = await getQueueSizes();
 
   return (
     <main className="flex-1 max-w-4xl mx-auto w-full px-4 py-8 space-y-8">
@@ -198,6 +202,8 @@ export default async function DashboardPage() {
           </div>
         )}
       </section>
+
+      <ClearQueueButton queues={queueInfo.queues} error={queueInfo.error} />
     </main>
   );
 }
