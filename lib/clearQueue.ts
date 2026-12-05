@@ -42,7 +42,11 @@ export async function getQueueSizes(): Promise<{
   }
 }
 
-export async function clearQueues(): Promise<{ ok: boolean; error?: string }> {
+export async function clearQueues(): Promise<{
+  ok: boolean;
+  error?: string;
+  alreadyEmpty?: boolean;
+}> {
   let t: string;
   try {
     t = token();
@@ -50,8 +54,16 @@ export async function clearQueues(): Promise<{ ok: boolean; error?: string }> {
     return { ok: false, error: e instanceof Error ? e.message : "שגיאה" };
   }
 
+  // Make answers 400 ("Cannot read properties of null") when asked to clear an
+  // empty queue, so skip the delete for any queue known to be empty.
+  const sizes = await getQueueSizes();
+  const toClear = QUEUES.filter(
+    (q) => sizes.queues.find((x) => x.hookId === q.hookId)?.queue !== 0
+  );
+  if (toClear.length === 0) return { ok: true, alreadyEmpty: true };
+
   const failed: string[] = [];
-  for (const q of QUEUES) {
+  for (const q of toClear) {
     const res = await fetch(`${MAKE_BASE}/hooks/${q.hookId}/incomings?confirmed=true`, {
       method: "DELETE",
       headers: { Authorization: `Token ${t}`, "Content-Type": "application/json" },

@@ -12,7 +12,7 @@ export function ClearQueueButton({
 }) {
   const [isPending, startTransition] = useTransition();
   const [armed, setArmed] = useState(false);
-  const [result, setResult] = useState<"idle" | "ok" | "error">("idle");
+  const [result, setResult] = useState<"idle" | "ok" | "empty" | "error">("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const total = queues.reduce((sum, q) => sum + (q.queue ?? 0), 0);
@@ -24,7 +24,7 @@ export function ClearQueueButton({
     }
     startTransition(async () => {
       const r = await clearQueues();
-      setResult(r.ok ? "ok" : "error");
+      setResult(r.ok ? (r.alreadyEmpty ? "empty" : "ok") : "error");
       setErrorText(r.error ?? null);
       setArmed(false);
     });
@@ -73,6 +73,7 @@ export function ClearQueueButton({
         </button>
       )}
       {result === "ok" && <p className="text-sm font-medium text-[#0ca30c]">✓ התור נוקה. רענני כדי לראות את הגודל החדש.</p>}
+      {result === "empty" && <p className="text-sm font-medium text-[#52514e]">התור כבר ריק, אין מה לנקות.</p>}
       {result === "error" && <p className="text-sm text-[#d03b3b]">הניקוי נכשל: {errorText}</p>}
     </section>
   );
