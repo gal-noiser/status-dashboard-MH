@@ -45,12 +45,28 @@ export function ClearQueueButton({
       {error ? (
         <p className="text-sm text-[#d03b3b]">לא הצלחתי לבדוק את גודל התור: {error}</p>
       ) : (
-        <div className="flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm">
-          {queues.map((q) => (
-            <span key={q.hookId}>
-              {q.name}: <strong>{q.queue ?? "?"}</strong> ממתינות
-            </span>
-          ))}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {queues.map((q) => {
+            const waiting = (q.queue ?? 0) > 0;
+            return (
+              <div
+                key={q.hookId}
+                className={`rounded-lg border bg-white px-3 py-3 ${
+                  waiting ? "border-2 border-[#d03b3b]" : "border-black/10"
+                }`}
+              >
+                <div className="text-xs text-[#52514e] leading-snug min-h-[2rem]">{q.name}</div>
+                <div
+                  className={`text-3xl font-bold mt-1 ${
+                    waiting ? "text-[#d03b3b]" : q.queue === null ? "text-[#898781]" : "text-[#0b0b0b]"
+                  }`}
+                >
+                  {q.queue ?? "?"}
+                </div>
+                <div className="text-xs text-[#898781]">ממתינות בתור</div>
+              </div>
+            );
+          })}
         </div>
       )}
       {fallback && (
