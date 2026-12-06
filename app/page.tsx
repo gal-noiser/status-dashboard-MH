@@ -203,7 +203,11 @@ export default async function DashboardPage() {
         )}
       </section>
 
-      <ClearQueueButton queues={queueInfo.queues} error={queueInfo.error} />
+      <ClearQueueButton
+        queues={queueInfo.queues}
+        error={queueInfo.error}
+        fallback={queueInfo.fallback}
+      />
     </main>
   );
 }

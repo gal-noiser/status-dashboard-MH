@@ -6,9 +6,11 @@ import { clearQueues, type QueueInfo } from "@/lib/clearQueue";
 export function ClearQueueButton({
   queues,
   error,
+  fallback,
 }: {
   queues: QueueInfo[];
   error: string | null;
+  fallback: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
   const [armed, setArmed] = useState(false);
@@ -43,13 +45,18 @@ export function ClearQueueButton({
       {error ? (
         <p className="text-sm text-[#d03b3b]">לא הצלחתי לבדוק את גודל התור: {error}</p>
       ) : (
-        <div className="flex justify-center gap-6 text-sm">
+        <div className="flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm">
           {queues.map((q) => (
             <span key={q.hookId}>
               {q.name}: <strong>{q.queue ?? "?"}</strong> ממתינות
             </span>
           ))}
         </div>
+      )}
+      {fallback && (
+        <p className="text-xs text-[#52514e]">
+          לא הצלחתי לקרוא את תיקיות ה-production מ-Make, מוצגת רשימת התורים הקבועה.
+        </p>
       )}
       <button
         type="button"
