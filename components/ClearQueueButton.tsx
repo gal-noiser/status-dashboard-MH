@@ -3,6 +3,16 @@
 import { useState, useTransition } from "react";
 import { clearQueues, type QueueInfo } from "@/lib/clearQueue";
 
+// Queues whose size could not be read are still cleared, so the confirm text
+// has to say so instead of counting them as 0.
+function clearLabel(total: number, unknown: number): string {
+  const unknownText =
+    unknown === 1 ? "תור אחד שלא הצלחתי לבדוק" : `${unknown} תורים שלא הצלחתי לבדוק`;
+  if (unknown === 0) return `לנקות ${total} הודעות`;
+  if (total === 0) return `לנקות ${unknownText}`;
+  return `לנקות ${total} הודעות, ועוד ${unknownText}`;
+}
+
 export function ClearQueueButton({
   queues,
   error,
@@ -18,6 +28,7 @@ export function ClearQueueButton({
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const total = queues.reduce((sum, q) => sum + (q.queue ?? 0), 0);
+  const unknown = queues.filter((q) => q.queue === null).length;
 
   function onClick() {
     if (!armed) {
@@ -67,7 +78,9 @@ export function ClearQueueButton({
                 >
                   {q.queue ?? "?"}
                 </div>
-                <div className="text-xs text-[#898781]">ממתינות בתור</div>
+                <div className="text-xs text-[#898781]">
+                  {q.queue === null ? "לא הצלחתי לבדוק, יימחק בלחיצה" : "ממתינות בתור"}
+                </div>
               </div>
             );
           })}
@@ -87,7 +100,7 @@ export function ClearQueueButton({
         {isPending
           ? "מנקה..."
           : armed
-            ? `לחצי שוב לאישור — לנקות ${total} הודעות`
+            ? `לחצי שוב לאישור — ${clearLabel(total, unknown)}`
             : "נקי את התור"}
       </button>
       {armed && !isPending && (
