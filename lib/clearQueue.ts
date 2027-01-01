@@ -2,6 +2,7 @@
 
 const MAKE_BASE = "https://eu2.make.com/api/v2";
 const TEAM_ID = 2635400;
+const TIMEOUT_MS = 10_000;
 
 type Queue = { hookId: number; name: string };
 export type QueueInfo = Queue & { queue: number | null };
@@ -38,11 +39,15 @@ async function discoverQueues(): Promise<Queue[]> {
   if (!t) throw new Error("MAKE_API_TOKEN not configured");
   const headers = { Authorization: `Token ${t}` };
   const [foldersRes, scenariosRes] = await Promise.all([
-    fetch(`${MAKE_BASE}/scenarios-folders?teamId=${TEAM_ID}`, { headers, cache: "no-store" }),
+    fetch(`${MAKE_BASE}/scenarios-folders?teamId=${TEAM_ID}`, {
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    }),
     fetch(
       `${MAKE_BASE}/scenarios?teamId=${TEAM_ID}&pg%5Blimit%5D=500` +
         `&cols%5B%5D=id&cols%5B%5D=name&cols%5B%5D=folderId&cols%5B%5D=hookId`,
-      { headers, cache: "no-store" }
+      { headers, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) }
     ),
   ]);
   if (!foldersRes.ok || !scenariosRes.ok) {
@@ -81,6 +86,47 @@ async function discoverQueues(): Promise<Queue[]> {
     .sort((a, b) => a.name.localeCompare(b.name, "he"));
 }
 
+// null means the size could not be read, for any reason.
+async function readQueueSize(hookId: number, t: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${MAKE_BASE}/hooks/${hookId}/incomings/stats`, {
+      headers: { Authorization: `Token ${t}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const n = (await res.json())?.incomingStat?.queue;
+    return typeof n === "number" ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+// Returns null when the queue was cleared, otherwise the reason it was not.
+async function clearQueue(q: Queue, t: string): Promise<string | null> {
+  let reason: string | null = null;
+  try {
+    const res = await fetch(`${MAKE_BASE}/hooks/${q.hookId}/incomings?confirmed=true`, {
+      method: "DELETE",
+      headers: { Authorization: `Token ${t}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ all: true }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      reason = String(res.status);
+    } else {
+      const body = await res.json().catch(() => null);
+      reason = body?.error?.message ?? null;
+    }
+  } catch {
+    reason = "לא התקבלה תשובה מ-Make";
+  }
+  if (reason === null) return null;
+  // Make rejects a clear on an empty queue, and a lost response may hide a
+  // clear that worked. An empty queue now means nothing is left to clear.
+  return (await readQueueSize(q.hookId, t)) === 0 ? null : reason;
+}
+
 export async function getQueueSizes(): Promise<{
   queues: QueueInfo[];
   error: string | null;
@@ -99,16 +145,7 @@ export async function getQueueSizes(): Promise<{
   try {
     const t = hooksToken();
     const queues = await Promise.all(
-      list.map(async (q) => {
-        const res = await fetch(`${MAKE_BASE}/hooks/${q.hookId}/incomings/stats`, {
-          headers: { Authorization: `Token ${t}` },
-          cache: "no-store",
-        });
-        if (!res.ok) return { ...q, queue: null };
-        const data = await res.json();
-        const n = data?.incomingStat?.queue;
-        return { ...q, queue: typeof n === "number" ? n : null };
-      })
+      list.map(async (q) => ({ ...q, queue: await readQueueSize(q.hookId, t) }))
     );
     return { queues, error: null, fallback };
   } catch (e) {
@@ -125,6 +162,7 @@ export async function getQueueSizes(): Promise<{
 export async function clearQueues(shownHookIds: number[]): Promise<{
   ok: boolean;
   error?: string;
+  cleared?: string[];
   alreadyEmpty?: boolean;
   listChanged?: boolean;
   fallback?: boolean;
@@ -150,21 +188,13 @@ export async function clearQueues(shownHookIds: number[]): Promise<{
   const toClear = sizes.queues.filter((q) => q.queue !== 0);
   if (toClear.length === 0) return { ok: true, alreadyEmpty: true, fallback };
 
-  const failed: string[] = [];
-  for (const q of toClear) {
-    const res = await fetch(`${MAKE_BASE}/hooks/${q.hookId}/incomings?confirmed=true`, {
-      method: "DELETE",
-      headers: { Authorization: `Token ${t}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ all: true }),
-    });
-    if (!res.ok) {
-      failed.push(`${q.name}: ${res.status}`);
-      continue;
-    }
-    const body = await res.json().catch(() => null);
-    if (body?.error?.message) failed.push(`${q.name}: ${body.error.message}`);
-  }
+  // One queue failing must not stop the others.
+  const reasons = await Promise.all(toClear.map((q) => clearQueue(q, t)));
+  const cleared = toClear.filter((_, i) => reasons[i] === null).map((q) => q.name);
+  const failed = toClear.flatMap((q, i) =>
+    reasons[i] === null ? [] : [`${q.name} (${reasons[i]})`]
+  );
   return failed.length
-    ? { ok: false, error: failed.join(" · "), fallback }
-    : { ok: true, fallback };
+    ? { ok: false, error: failed.join(" · "), cleared, fallback }
+    : { ok: true, cleared, fallback };
 }

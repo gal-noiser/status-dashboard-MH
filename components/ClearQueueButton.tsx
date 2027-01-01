@@ -26,6 +26,7 @@ export function ClearQueueButton({
   const [armed, setArmed] = useState(false);
   const [result, setResult] = useState<"idle" | "ok" | "empty" | "changed" | "error">("idle");
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [cleared, setCleared] = useState<string[]>([]);
   const [usedFallback, setUsedFallback] = useState(false);
 
   const total = queues.reduce((sum, q) => sum + (q.queue ?? 0), 0);
@@ -38,11 +39,19 @@ export function ClearQueueButton({
       return;
     }
     startTransition(async () => {
-      const r = await clearQueues(queues.map((q) => q.hookId));
+      const r = await clearQueues(queues.map((q) => q.hookId)).catch(() => null);
+      setArmed(false);
+      if (!r) {
+        setResult("error");
+        setErrorText("לא התקבלה תשובה מהשרת, וייתכן שחלק מהתורים נוקו. רענני את הדף ובדקי.");
+        setCleared([]);
+        setUsedFallback(false);
+        return;
+      }
       setResult(r.ok ? (r.alreadyEmpty ? "empty" : "ok") : r.listChanged ? "changed" : "error");
       setUsedFallback(r.fallback ?? false);
       setErrorText(r.error ?? null);
-      setArmed(false);
+      setCleared(r.cleared ?? []);
     });
   }
 
@@ -115,14 +124,21 @@ export function ClearQueueButton({
           ביטול
         </button>
       )}
-      {result === "ok" && <p className="text-sm font-medium text-[#0ca30c]">✓ התור נוקה. רענני כדי לראות את הגודל החדש.</p>}
+      {result === "ok" && <p className="text-sm font-medium text-[#0ca30c]">✓ נוקו: {cleared.join(" · ")}. רענני כדי לראות את הגודל החדש.</p>}
       {result === "empty" && <p className="text-sm font-medium text-[#52514e]">התור כבר ריק, אין מה לנקות.</p>}
       {result === "changed" && (
         <p className="text-sm font-medium text-[#d03b3b]">
           רשימת התורים השתנתה מאז שהדף נטען, ולכן לא נמחק כלום. רענני את הדף, בדקי את הרשימה ולחצי שוב.
         </p>
       )}
-      {result === "error" && <p className="text-sm text-[#d03b3b]">הניקוי נכשל: {errorText}</p>}
+      {result === "error" && (
+        <div className="text-sm space-y-1">
+          <p className="font-medium text-[#d03b3b]">
+            {cleared.length > 0 ? "חלק מהתורים לא נוקו" : "הניקוי נכשל"}: {errorText}
+          </p>
+          {cleared.length > 0 && <p className="text-[#0ca30c]">✓ נוקו: {cleared.join(" · ")}</p>}
+        </div>
+      )}
       {(result === "ok" || result === "empty" || result === "error") && usedFallback && (
         <p className="text-xs text-[#52514e]">
           לא הצלחתי לקרוא את תיקיות ה-production מ-Make, ולכן הניקוי פעל לפי רשימת התורים הקבועה.
