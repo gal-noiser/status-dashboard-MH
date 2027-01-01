@@ -36,15 +36,15 @@ export type LogFeed = {
   expectedCountByBot: Map<string, number>;
 };
 
-const WEBHOOK_URL = "https://hook.eu2.make.com/okxipu2auc4c3l2b8bkxqlspd3wweuxk";
-
 // Maps a log row's free-text `source` to the "שיוך" value used in טאב לגל.
 export function normalizeSourceBot(source: string): string {
   return source.includes("תרגום") ? "בוט תרגום" : "בוט הפצה";
 }
 
 export async function fetchLog(): Promise<LogFeed> {
-  const res = await fetch(WEBHOOK_URL, { cache: "no-store" });
+  const url = process.env.LOG_FEED_URL;
+  if (!url) throw new Error("LOG_FEED_URL not configured");
+  const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) {
     throw new Error(`Log feed failed: ${res.status}`);
   }
