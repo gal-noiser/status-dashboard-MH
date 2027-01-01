@@ -21,6 +21,15 @@ function hooksToken(): string {
   return t;
 }
 
+// "non-production" and "pre-production" folders are not production.
+function isProductionFolder(name: string): boolean {
+  return (
+    /production/i.test(name) &&
+    !/\b(non|not|pre)[\s_-]*production/i.test(name) &&
+    !/system/i.test(name)
+  );
+}
+
 // The queues to clear: every webhook-triggered scenario in a Make folder whose
 // name contains "production". The SYSTEM folder is skipped: its webhook feeds
 // this dashboard, not a news channel, so a backlog there releases nothing stale.
@@ -47,7 +56,7 @@ async function discoverQueues(): Promise<Queue[]> {
 
   const botByFolder = new Map<number, string>();
   for (const f of folders) {
-    if (/production/i.test(f.name) && !/system/i.test(f.name)) {
+    if (isProductionFolder(f.name)) {
       botByFolder.set(f.id, f.name.replace(/\s*-?\s*production\s*/i, "").trim());
     }
   }
@@ -111,10 +120,14 @@ export async function getQueueSizes(): Promise<{
   }
 }
 
-export async function clearQueues(): Promise<{
+// shownHookIds is what the user saw when confirming. It is only compared with
+// the server's own list and never decides which queue is deleted.
+export async function clearQueues(shownHookIds: number[]): Promise<{
   ok: boolean;
   error?: string;
   alreadyEmpty?: boolean;
+  listChanged?: boolean;
+  fallback?: boolean;
 }> {
   let t: string;
   try {
@@ -126,8 +139,16 @@ export async function clearQueues(): Promise<{
   // Make answers 400 ("Cannot read properties of null") when asked to clear an
   // empty queue, so skip the delete for any queue known to be empty.
   const sizes = await getQueueSizes();
+  const { fallback } = sizes;
+
+  const shown = new Set(Array.isArray(shownHookIds) ? shownHookIds : []);
+  const current = new Set(sizes.queues.map((q) => q.hookId));
+  if (shown.size !== current.size || [...current].some((id) => !shown.has(id))) {
+    return { ok: false, listChanged: true, fallback };
+  }
+
   const toClear = sizes.queues.filter((q) => q.queue !== 0);
-  if (toClear.length === 0) return { ok: true, alreadyEmpty: true };
+  if (toClear.length === 0) return { ok: true, alreadyEmpty: true, fallback };
 
   const failed: string[] = [];
   for (const q of toClear) {
@@ -143,5 +164,7 @@ export async function clearQueues(): Promise<{
     const body = await res.json().catch(() => null);
     if (body?.error?.message) failed.push(`${q.name}: ${body.error.message}`);
   }
-  return failed.length ? { ok: false, error: failed.join(" · ") } : { ok: true };
+  return failed.length
+    ? { ok: false, error: failed.join(" · "), fallback }
+    : { ok: true, fallback };
 }
